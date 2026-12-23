@@ -8,3 +8,11 @@
 - Study-guide results (BookRags/SparkNotes/summaries) blocked from metadata and covers; stale study-guide covers refreshed.
 
 Expect bugs in this beta — please report them via GitHub Issues or Discord.
+
+## v1.9.0 (beta)
+- Metadata match search box with auto-filled keywords; manual cover search + Google Images.
+- Audio-folder covers no longer appear as books; included cover used for the audiobook. Source-type scanning.
+- Chromebook/mouse reader page turns, keyboard ←/→, Prev/Next buttons.
+- Chapter label off-by-one fix; re-run chapter match always available.
+- False Paired badge fix (explicit/very-exact pairing only).
+- Silence chapter scan truly background, non-modal progress pill.
