@@ -11,7 +11,7 @@ public class MainActivity extends Activity{
  void beginScan(String label,String kind){scanning=true;scanFound=0;scanLabel=label;if(kind!=null&&(kind.equals("books")||kind.equals("audio")))tab=kind;tabViewCache.clear();if(scanBanner!=null){scanBanner.setText("⏳ "+label+": scanning…");scanBanner.setVisibility(View.VISIBLE);}render();}
  void scanTick(){scanFound++;if(scanBanner!=null&&scanning)h.post(()->scanBanner.setText("⏳ "+scanLabel+": "+scanFound+" found…"));}
  void endScan(String kind,String msg){scanning=false;preResolveLibrary();cleanExistingMetadata();autoPairAll();for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j!=null&&j.optString("cover").isEmpty())enrich(j);if(j!=null)autoOnlineChapters(j);}prefetchCovers();if(scanBanner!=null)scanBanner.setVisibility(View.GONE);if(kind!=null&&(kind.equals("books")||kind.equals("audio")))tab=kind;render();if(msg!=null)toast(msg);}
- String https(String u){return u==null?"":u.replace("http://","https://");} Map<String,String> pendingCover=new HashMap<>(); TextView nowTime; Map<String,Bitmap> coverMem=new HashMap<>(); ExecutorService ex=Executors.newFixedThreadPool(4); ExecutorService scanEx=Executors.newFixedThreadPool(2); ExecutorService searchEx=Executors.newFixedThreadPool(4); ExecutorService coverEx=Executors.newFixedThreadPool(8); ExecutorService metaEx=Executors.newFixedThreadPool(4); ExecutorService playEx=Executors.newFixedThreadPool(2); int browseGen=0;
+ String https(String u){return u==null?"":u.replace("http://","https://");} Map<String,String> pendingCover=new HashMap<>(),pendingInfo=new HashMap<>(); String pmPrefillFolder="",pendingReplaceKey=""; TextView nowTime; Map<String,Bitmap> coverMem=new HashMap<>(); ExecutorService ex=Executors.newFixedThreadPool(4); ExecutorService scanEx=Executors.newFixedThreadPool(2); ExecutorService searchEx=Executors.newFixedThreadPool(4); ExecutorService coverEx=Executors.newFixedThreadPool(8); ExecutorService metaEx=Executors.newFixedThreadPool(4); ExecutorService playEx=Executors.newFixedThreadPool(2); int browseGen=0;
  int dp(int v){return (int)(v*getResources().getDisplayMetrics().density);}
  void theme(){String t=sp.getString("theme","pink"); if(t.equals("original")){BG=0xFF160A1E;CARD=0xFF2A1538;INK=0xFFFFFFFF;MUT=0xFFC9B8D9;ACC=0xFFFF4D7D;}else if(t.equals("paper")){BG=0xFFF6F1E7;CARD=0xFFFFFFFF;INK=0xFF201A15;MUT=0xFF6B6257;ACC=0xFFB23A48;}else if(t.equals("gold")){BG=0xFF0A0A0A;CARD=0xFF1C1A12;INK=0xFFFFFFFF;MUT=0xFFCFC4A5;ACC=0xFFFFC400;}else if(t.equals("awdible")){BG=0xFF0F1B24;CARD=0xFF1B2E3B;INK=0xFFFFFFFF;MUT=0xFFB9CBD6;ACC=0xFFF7991C;}else if(t.equals("smarty")){BG=0xFF101418;CARD=0xFF1E262E;INK=0xFFF2F5F7;MUT=0xFFA9B7C2;ACC=0xFF35C4B5;}else if(t.equals("neon")){BG=0xFF050505;CARD=0xFF141414;INK=0xFFFFFFFF;MUT=0xFFBDBDBD;ACC=0xFF00E5FF;}else{BG=0xFF000000;CARD=0xFF17171B;INK=0xFFFFFFFF;MUT=0xFFB8B8C0;ACC=0xFFFF2D78;} LINE=t.equals("paper")?0xFFE3D9C8:0xFF2C2C33;}
  protected void onCreate(Bundle b){super.onCreate(b);sp=getSharedPreferences("bookswitch",0);theme();try{items=new JSONArray(sp.getString("items","[]"));wish=new JSONArray(sp.getString("wish","[]"));}catch(Exception e){}
@@ -43,12 +43,64 @@ public class MainActivity extends Activity{
   mrow.setOnClickListener(v->nowPlaying());miniCover.setOnClickListener(v->nowPlaying());mtx.setOnClickListener(v->nowPlaying());
   LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(-1,-2);mlp.setMargins(dp(10),dp(4),dp(10),dp(10));root.addView(mini,mlp);
   tick();render();}
- void migrateKinds(){try{boolean ch=false;JSONArray keep=new JSONArray();for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j==null)continue;if(isImage(j.optString("file"))||isImage(j.optString("uri"))){ch=true;continue;}keep.put(j);}items=keep;for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j==null)continue;String k=kindFromName(j.optString("uri"));if(k!=null&&!k.equals(j.optString("kind"))){j.put("kind",k);ch=true;}
+ void migrateKinds(){try{boolean ch=false;JSONArray keep=new JSONArray();for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j==null)continue;if(isImage(j.optString("file"))||isImage(j.optString("uri"))||isExistingInfoNote(j)){ch=true;continue;}keep.put(j);}items=keep;for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j==null)continue;String k=kindFromName(j.optString("uri"));if(k!=null&&!k.equals(j.optString("kind"))){j.put("kind",k);ch=true;}
    if(isBadAuthor(j.optString("author"))){j.put("author","");j.put("conf",0);j.put("cover","");ch=true;} if(j.optString("title").toLowerCase().contains("andes survivors")&&!j.optBoolean("aliveCoverV17")){j.put("title","Alive: The Story of the Andes Survivors");j.put("author","Piers Paul Read");j.put("cover","");j.put("conf",0);j.put("aliveCoverV17",true);ch=true;h.postDelayed(()->enrich(j),1500);}
    String[] at=parseAuthorTitle(j.optString("file").isEmpty()?j.optString("title"):j.optString("file"));
    if(j.optString("title").toLowerCase().contains("introduction")&&!at[0].toLowerCase().contains("introduction")){j.put("title",at[0]);if(!at[1].isEmpty()&&!isBadAuthor(at[1]))j.put("author",at[1]);j.put("conf",0);ch=true;}
   }if(ch)save();}catch(Exception e){}}
  boolean isBadAuthor(String a){String x=a==null?"":a.toLowerCase().trim();return x.equals("bookrags")||x.contains("bookrags")||x.contains("sparknotes")||x.contains("cliffsnotes")||x.contains("harold bloom")||x.contains("study guide")||x.contains("summary")||x.contains("bloom's")||x.contains("bloom’s");}
+
+ boolean isInfoExt(String n){n=n.toLowerCase();return n.endsWith(".txt")||n.endsWith(".md")||n.endsWith(".nfo")||n.endsWith(".html")||n.endsWith(".htm")||n.endsWith(".rtf")||n.endsWith(".docx")||n.endsWith(".pdf");}
+ String stemOf(String n){String b=n==null?"":n;int sl=Math.max(b.lastIndexOf('/'),b.lastIndexOf('\\'));if(sl>=0)b=b.substring(sl+1);return b.replaceAll("\\.[^.]+$","");}
+ boolean isGenericInfoName(String name){String st=norm(stemOf(name));return st.equals("info")||st.equals("description")||st.equals("readme")||st.equals("read me")||st.equals("notes")||st.equals("note")||st.equals("about")||st.equals("details")||st.equals("metadata")||st.equals("audiobook info")||st.equals("book info")||st.endsWith(" info")||st.endsWith(" description")||st.contains("nfo");}
+ boolean isAudioInfoNote(String name,String groupName,boolean hasAudio,Set<String> audioStems){
+  if(name==null||!isInfoExt(name))return false;String ln=name.toLowerCase();
+  if(ln.endsWith(".nfo")||isGenericInfoName(name))return true;
+  if(!hasAudio)return false;
+  boolean soft=ln.endsWith(".txt")||ln.endsWith(".md")||ln.endsWith(".html")||ln.endsWith(".htm")||ln.endsWith(".rtf");
+  String st=norm(stemOf(name));
+  if(groupName!=null&&st.equals(norm(groupName)))return true;
+  if(audioStems!=null)for(String a:audioStems){String an=norm(a);if(st.equals(an)||st.startsWith(an+" ")||an.startsWith(st+" "))return true;}
+  return soft&&groupName!=null;
+ }
+ boolean isExistingInfoNote(JSONObject j){
+  if(j==null||!j.optString("kind").equals("books"))return false;String f=j.optString("file");if(f.isEmpty())f=j.optString("title");
+  if(isGenericInfoName(f)&&isInfoExt(f))return true;
+  String ln=f.toLowerCase();boolean soft=ln.endsWith(".txt")||ln.endsWith(".md")||ln.endsWith(".nfo")||ln.endsWith(".html")||ln.endsWith(".htm")||ln.endsWith(".rtf");
+  if(!soft)return false;
+  for(int i=0;i<items.length();i++){JSONObject a=items.optJSONObject(i);if(a!=null&&a.optString("kind").equals("audio")&&a.optString("library").equals(j.optString("library"))&&norm(a.optString("title")).equals(norm(j.optString("title")))){
+   try{if(a.optString("desc").isEmpty()&&!j.optString("desc").isEmpty())a.put("desc",j.optString("desc"));}catch(Exception e){}return true;}}
+  return false;
+ }
+ String readInfoText(String uri,String auth,String name){
+  String ln=name==null?"":name.toLowerCase();if(!(ln.endsWith(".txt")||ln.endsWith(".md")||ln.endsWith(".nfo")||ln.endsWith(".html")||ln.endsWith(".htm")||ln.endsWith(".rtf")))return "";
+  try{InputStream in=null;
+   if(uri.startsWith("content:")||uri.startsWith("file:"))in=getContentResolver().openInputStream(Uri.parse(uri));
+   else{String u=uri;if(u.startsWith("premiumize://"))u=pmResolve(u.substring(13),(auth==null?"":auth).replace("pm:",""),name);
+    HttpURLConnection c=(HttpURLConnection)new URL(u).openConnection();c.setConnectTimeout(5000);c.setReadTimeout(8000);c.setRequestProperty("User-Agent","BookSwitch/2.1");
+    String ba=pmBasicAuth(auth);if(ba!=null&&ba.startsWith("Basic "))c.setRequestProperty("Authorization",ba);in=c.getInputStream();}
+   if(in==null)return "";ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while(o.size()<32768&&(n=in.read(b))>0)o.write(b,0,Math.min(n,32768-o.size()));in.close();
+   String t=new String(o.toByteArray(),StandardCharsets.UTF_8);
+   t=t.replaceAll("(?is)<[^>]+>"," ").replaceAll("\\\\[a-z]+-?\\d* ?"," ").replaceAll("[{}]"," ");
+   return t.replaceAll("\\s+"," ").trim();
+  }catch(Exception e){return "";}
+ }
+ void noteInfo(String groupKey,String uri,String name,String auth){
+  String key=(groupKey==null||groupKey.isEmpty())?"root:"+currentLibrary:groupKey;
+  String text=readInfoText(uri,auth,name);if(text.length()>4000)text=text.substring(0,4000);
+  if(!text.isEmpty())pendingInfo.put(key,text);
+  for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j!=null&&j.optString("kind").equals("audio")&&(key.equals(j.optString("group"))||key.equals("root:"+j.optString("library")))){
+   try{if(!text.isEmpty()&&j.optString("desc").isEmpty())j.put("desc",text);
+    java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)Narrated by:?\\s*([^,.;]+)").matcher(text);
+    if(m.find()&&j.optString("narrator").isEmpty())j.put("narrator",m.group(1).trim());}catch(Exception e){}}}
+  save();
+ }
+ void applyPendingInfo(JSONObject j,String groupKey){
+  String text=pendingInfo.get(groupKey);if(text==null)text=pendingInfo.get("root:"+currentLibrary);if(text==null||text.isEmpty())return;
+  try{if(j.optString("desc").isEmpty())j.put("desc",text);
+   java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)Narrated by:?\\s*([^,.;]+)").matcher(text);
+   if(m.find()&&j.optString("narrator").isEmpty())j.put("narrator",m.group(1).trim());}catch(Exception e){}
+ }
  String kindFromName(String n){n=n.toLowerCase();int q=n.indexOf('?');if(q>0)n=n.substring(0,q);if(n.endsWith(".epub")||n.endsWith(".pdf")||n.endsWith(".txt")||n.endsWith(".md")||n.endsWith(".mobi")||n.endsWith(".azw")||n.endsWith(".azw3")||n.endsWith(".fb2")||n.endsWith(".html")||n.endsWith(".htm")||n.endsWith(".rtf")||n.endsWith(".docx"))return "books";if(n.endsWith(".mp3")||n.endsWith(".m4a")||n.endsWith(".m4b")||n.endsWith(".ogg")||n.endsWith(".flac")||n.endsWith(".aac"))return "audio";return null;}
  void addProfile(String n){try{JSONArray a=new JSONArray(sp.getString("profiles","[]"));for(int i=0;i<a.length();i++)if(n.equals(a.optString(i)))return;a.put(n);sp.edit().putString("profiles",a.toString()).apply();}catch(Exception e){}}
  Set<String> allProfiles(){Set<String> libs=new TreeSet<>();try{JSONArray a=new JSONArray(sp.getString("profiles","[]"));for(int i=0;i<a.length();i++)libs.add(a.optString(i));}catch(Exception e){}for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j!=null)libs.add(j.optString("library","My Library"));}return libs;}
@@ -224,7 +276,198 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
   }catch(Exception e){toast("Switch failed: "+e.getMessage());}}
  // ---------- Sources ----------
  void sources(){if(!tab.equals("source"))prevTab=tab;tab="source";render();}
- void renderSource(){content.addView(section("Add a source"));
+ // ---------- Connections manager ----------
+ // connection = {type, library, kind, detail, prefKey, sourceMatch}
+ List<String[]> collectConnections(){
+  List<String[]> out=new ArrayList<>();
+  for(Map.Entry<String,?> e:sp.getAll().entrySet()){
+   String k=e.getKey();if(!(e.getValue() instanceof String))continue;String val=(String)e.getValue();
+   if(k.startsWith("tree_")){String[] parts=k.substring(5).split("\\|",2);String kind=parts[0],lib=parts.length>1?parts[1]:"My Library";
+    String type=val.contains("com.google.android.apps.docs")||val.toLowerCase().contains("drive")?"Google Drive folder":"Local folder";
+    out.add(new String[]{"tree",lib,kind,type+" • "+folderLabel(val),k,"Local/Drive folder"});}
+   else if(k.startsWith("dav_folder_")){String lib=k.substring(11);
+    out.add(new String[]{"premiumize",lib,sp.getString("dav_kind_"+lib,""),"Premiumize • folder "+val,k,"Premiumize"});}
+   else if(k.startsWith("drive_folder_")){String lib=k.substring(13);
+    out.add(new String[]{"driveapi",lib,sp.getString("drive_kind_"+lib,""),"Google Drive (API) • folder "+val,k,"Google Drive"});}
+  }
+  // items-only sources (picked files, or libraries with no saved connection)
+  Set<String> seen=new HashSet<>();
+  for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j==null)continue;
+   String lib=j.optString("library","My Library"),src=j.optString("source"),kind=j.optString("kind");
+   boolean represented=false;
+   for(String[] c:out)if(c[1].equals(lib)&&(src.contains(c[5])||c[5].contains(src)))represented=true;
+   if(represented&&!src.contains("picked"))continue;
+   String key=lib+"|"+src+"|"+kind;if(seen.contains(key))continue;seen.add(key);
+   out.add(new String[]{"items",lib,kind,src.isEmpty()?"Imported files":src,"",src});}
+  out.sort((a,b)->(a[1]+a[3]).compareToIgnoreCase(b[1]+b[3]));
+  return out;
+ }
+ String folderLabel(String uri){
+  try{String d=Uri.decode(uri);int i=d.lastIndexOf('/');String last=i>=0?d.substring(i+1):d;
+   if(last.contains(":"))last=last.substring(last.lastIndexOf(':')+1);
+   return last.isEmpty()?uri:last;}catch(Exception e){return uri;}
+ }
+ int connectionCount(String[] c){int n=0;for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);
+  if(j!=null&&j.optString("library","My Library").equals(c[1])&&(c[2].isEmpty()||j.optString("kind").equals(c[2]))
+   &&(c[0].equals("items")?j.optString("source").equals(c[5]):j.optString("source").contains(c[5])))n++;}return n;}
+ void renderConnections(){
+  List<String[]> conns=collectConnections();
+  if(conns.isEmpty()){content.addView(tv("No connections yet — add your first folder below.",13,MUT,false));return;}
+  for(String[] c:conns){
+   LinearLayout card=card();
+   String icon=c[0].equals("premiumize")?"☁":c[3].contains("Drive")?"☁":"📁";
+   card.addView(tv(icon+" "+c[1],16,INK,true));
+   String kindLabel=c[2].equals("audio")?"Audiobooks":c[2].equals("books")?"Books":"Books + audiobooks";
+   card.addView(tv(c[3]+"\n"+kindLabel+" • "+connectionCount(c)+" item(s) in library",13,MUT,false));
+   LinearLayout r=new LinearLayout(this);
+   r.addView(btn("✏ Modify",v->modifyConnection(c)),new LinearLayout.LayoutParams(0,dp(46),1));
+   r.addView(btn("↻ Rescan",v->rescanConnection(c)),new LinearLayout.LayoutParams(0,dp(46),1));
+   Button rm=btn("🗑 Remove",v->removeConnectionDialog(c));rm.setTextColor(0xFFFF6B6B);
+   r.addView(rm,new LinearLayout.LayoutParams(0,dp(46),1));
+   card.addView(r);content.addView(card);
+  }
+ }
+ void renameLibrary(String oldName,String newName){
+  if(newName==null||newName.trim().isEmpty()||newName.equals(oldName))return;newName=newName.trim();
+  for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j!=null&&j.optString("library","My Library").equals(oldName))try{j.put("library",newName);}catch(Exception e){}}
+  try{JSONArray a=new JSONArray(sp.getString("profiles","[]"));JSONArray b=new JSONArray();boolean has=false;
+   for(int i=0;i<a.length();i++){String x=a.optString(i).equals(oldName)?newName:a.optString(i);if(x.equals(newName))has=true;b.put(x);}
+   if(!has)b.put(newName);sp.edit().putString("profiles",b.toString()).apply();}catch(Exception e){}
+  SharedPreferences.Editor ed=sp.edit();
+  for(Map.Entry<String,?> e:new HashMap<>(sp.getAll()).entrySet()){
+   String k=e.getKey();
+   if(k.startsWith("tree_")&&k.endsWith("|"+oldName)){ed.putString(k.substring(0,k.length()-oldName.length())+newName,String.valueOf(e.getValue()));ed.remove(k);}
+   else if((k.startsWith("dav_folder_")||k.startsWith("dav_kind_")||k.startsWith("dav_addr_")||k.startsWith("drive_folder_")||k.startsWith("drive_kind_"))&&k.endsWith(oldName)){
+    ed.putString(k.substring(0,k.length()-oldName.length())+newName,String.valueOf(e.getValue()));ed.remove(k);}
+  }
+  if(sp.getString("profile","").equals(oldName))ed.putString("profile",newName);
+  if(sp.getString("src_lib","").equals(oldName))ed.putString("src_lib",newName);
+  ed.apply();save();tabViewCache.clear();
+ }
+ void modifyConnection(String[] c){
+  LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(18),dp(8),dp(18),dp(8));l.setBackgroundColor(BG);
+  l.addView(tv(c[3],13,MUT,false));
+  EditText lib=field(l,"Library name",c[1],false);
+  EditText detail=null,user=null,key=null;
+  if(c[0].equals("premiumize")){
+   detail=field(l,"Premiumize folder (path or pm:folder-id)",sp.getString(c[4],"/"),false);
+   user=field(l,"Username / Customer ID",sp.getString("dav_user",""),false);
+   l.addView(tv("Password / PIN isn't stored here — reconnect below to change it or browse folders.",12,MUT,false));
+  }else if(c[0].equals("driveapi")){
+   detail=field(l,"Drive folder ID",sp.getString(c[4],""),false);
+   key=field(l,"Google API key (masked)",sp.getString("drive_key",""),true);
+  }else if(c[0].equals("tree")){
+   l.addView(tv("Folder: "+folderLabel(sp.getString(c[4],"")),13,INK,false));
+  }
+  Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Books","Audiobooks"}));
+  kind.setSelection(c[2].equals("audio")?1:0);l.addView(kind);
+  final EditText fDetail=detail,fUser=user,fKey=key;
+  AlertDialog[] dlg=new AlertDialog[1];
+  Runnable saveIt=()->{
+   String newLib=lib.getText().toString().trim().isEmpty()?c[1]:lib.getText().toString().trim();
+   String newKind=kind.getSelectedItemPosition()==0?"books":"audio";
+   renameLibrary(c[1],newLib);
+   SharedPreferences.Editor ed=sp.edit();
+   if(c[0].equals("tree")){
+    String oldKey="tree_"+c[2]+"|"+c[1],newKey="tree_"+newKind+"|"+newLib;
+    String val=sp.getString(newKey,sp.getString(oldKey,""));
+    if(!val.isEmpty())ed.putString(newKey,val);if(!newKey.equals(oldKey))ed.remove(oldKey);
+   }else if(c[0].equals("premiumize")){
+    ed.putString("dav_folder_"+newLib,fDetail.getText().toString().trim());
+    ed.putString("dav_kind_"+newLib,newKind);ed.putString("dav_user",fUser.getText().toString().trim());
+    ed.putString("src_lib",newLib);
+   }else if(c[0].equals("driveapi")){
+    ed.putString("drive_folder_"+newLib,fDetail.getText().toString().trim());
+    ed.putString("drive_kind_"+newLib,newKind);ed.putString("drive_key",fKey.getText().toString().trim());
+    ed.putString("src_lib",newLib);
+   }
+   ed.apply();tabViewCache.clear();toast("Connection updated ✓");render();
+  };
+  l.addView(btn("💾 Save changes",v->{saveIt.run();if(dlg[0]!=null)dlg[0].dismiss();}));
+  if(c[0].equals("tree"))l.addView(btn("📁 Re-pick folder (Phone / Drive)",v->{
+   saveIt.run();pendingLibrary=lib.getText().toString().trim().isEmpty()?c[1]:lib.getText().toString().trim();
+   pickKind=kind.getSelectedItemPosition()==0?0:1;pendingReplaceKey="tree_"+(pickKind==0?"books":"audio")+"|"+pendingLibrary;
+   if(dlg[0]!=null)dlg[0].dismiss();pickFolderDirect();}));
+  if(c[0].equals("premiumize"))l.addView(btn("☁ Reconnect / browse Premiumize folders",v->{
+   saveIt.run();sp.edit().putString("src_lib",lib.getText().toString().trim()).apply();
+   pmPrefillFolder=fDetail.getText().toString().trim();prevTab=kind.getSelectedItemPosition()==0?"books":"audio";
+   if(dlg[0]!=null)dlg[0].dismiss();webdavForm();}));
+  if(c[0].equals("driveapi"))l.addView(btn("↻ Save & rescan Drive folder",v->{
+   saveIt.run();if(dlg[0]!=null)dlg[0].dismiss();
+   String[] nc={"driveapi",lib.getText().toString().trim(),kind.getSelectedItemPosition()==0?"books":"audio","","drive_folder_"+lib.getText().toString().trim(),"Google Drive"};
+   rescanConnection(nc);}));
+  Button rm=btn("🗑 Remove this connection…",v->{if(dlg[0]!=null)dlg[0].dismiss();removeConnectionDialog(c);});
+  rm.setTextColor(0xFFFF6B6B);l.addView(rm);
+  ScrollView sv=new ScrollView(this);sv.addView(l);
+  dlg[0]=new AlertDialog.Builder(this).setTitle("Modify connection").setView(sv).setNegativeButton("Close",null).create();
+  dlg[0].show();
+ }
+ void removeConnectionDialog(String[] c){
+  int n=connectionCount(c);
+  new AlertDialog.Builder(this).setTitle("Remove connection?")
+   .setMessage(c[1]+" — "+c[3]+"\n\nRemove connection only keeps the "+n+" item(s) already in your library (they may stop streaming if the folder/key is gone).\n\nRemove + items also deletes those item(s) from BookSwitch. Your actual files in Premiumize/Drive/local storage are never touched.")
+   .setPositiveButton("Remove connection only",(d,w)->removeConnection(c,false))
+   .setNeutralButton("Remove + "+n+" item(s)",(d,w)->removeConnection(c,true))
+   .setNegativeButton("Cancel",null).show();
+ }
+ void removeConnection(String[] c,boolean deleteItems){
+  SharedPreferences.Editor ed=sp.edit();
+  if(!c[4].isEmpty()){
+   if(c[0].equals("tree")){try{getContentResolver().releasePersistableUriPermission(Uri.parse(sp.getString(c[4],"")),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception e){}}
+   ed.remove(c[4]);
+   if(c[0].equals("premiumize")){ed.remove("dav_kind_"+c[1]);ed.remove("dav_addr_"+c[1]);}
+   if(c[0].equals("driveapi"))ed.remove("drive_kind_"+c[1]);
+  }
+  ed.apply();
+  if(deleteItems){
+   JSONArray keep=new JSONArray();
+   for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j==null)continue;
+    boolean match=j.optString("library","My Library").equals(c[1])&&(c[2].isEmpty()||j.optString("kind").equals(c[2]))
+     &&(c[0].equals("items")?j.optString("source").equals(c[5]):j.optString("source").contains(c[5]));
+    if(!match)keep.put(j);}
+   items=keep;selected=null;save();
+  }
+  // tidy profile if library now empty and unconnected
+  boolean still=false;for(String[] x:collectConnections())if(x[1].equals(c[1]))still=true;
+  for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);if(j!=null&&j.optString("library","My Library").equals(c[1]))still=true;}
+  if(!still){
+   try{JSONArray a=new JSONArray(sp.getString("profiles","[]"));JSONArray b=new JSONArray();
+    for(int i=0;i<a.length();i++)if(!a.optString(i).equals(c[1]))b.put(a.optString(i));
+    sp.edit().putString("profiles",b.toString()).apply();}catch(Exception e){}
+   if(sp.getString("profile","").equals(c[1]))sp.edit().putString("profile","All libraries").apply();
+  }
+  tabViewCache.clear();toast("Connection removed ✓");render();
+ }
+ void rescanConnection(String[] c){
+  String kind=c[2].isEmpty()?(prevTab.equals("books")?"books":"audio"):c[2];
+  currentLibrary=c[1];
+  if(c[0].equals("tree")){
+   String uri=sp.getString(c[4],"");if(uri.isEmpty()){toast("Folder link missing — Modify → Re-pick folder");return;}
+   beginScan("Rescanning "+c[1],kind);
+   scanEx.execute(()->{scanTree(Uri.parse(uri),kind);h.post(()->endScan(kind,"Rescan done ✓"));});
+  }else if(c[0].equals("driveapi")){
+   String fid=sp.getString(c[4],""),key=sp.getString("drive_key","");
+   if(fid.isEmpty()||key.isEmpty()){toast("Drive folder/key missing — Modify to add them");return;}
+   beginScan("Rescanning "+c[1],kind);
+   scanEx.execute(()->{try{driveWalk(fid,key,kind,0);h.post(()->endScan(kind,"Drive rescan done ✓"));}
+    catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("Drive failed: "+e.getMessage());});}});
+  }else if(c[0].equals("premiumize")){
+   String folder=sp.getString(c[4],"/"),auth="";
+   for(int i=0;i<items.length();i++){JSONObject j=items.optJSONObject(i);
+    if(j!=null&&j.optString("library","My Library").equals(c[1])&&j.optString("source").contains("Premiumize")&&!j.optString("auth").isEmpty()){auth=j.optString("auth");break;}}
+   String pass=auth.startsWith("pm:")?auth.substring(3):"";
+   if(pass.isEmpty()&&auth.startsWith("Basic ")){try{String dec=new String(Base64.decode(auth.substring(6),Base64.DEFAULT),StandardCharsets.UTF_8);
+     int ci=dec.indexOf(':');if(ci>=0)pass=dec.substring(ci+1);}catch(Exception e){}}
+   if(pass.isEmpty()){toast("Premiumize key not saved — Modify → Reconnect");return;}
+   String addr=sp.getString("dav_addr_"+c[1],"https://webdav.premiumize.me"),user=sp.getString("dav_user",""),pw=pass;
+   beginScan("Rescanning "+c[1],kind);
+   scanEx.execute(()->{try{davWalk(addr.replaceAll("/+$",""),folder,user,pw,kind,0);h.post(()->endScan(kind,"Premiumize rescan done ✓"));}
+    catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("Premiumize failed: "+e.getMessage());});}});
+  }else{
+   toast("Picked files can't rescan — add the folder as a source to keep it updated");
+  }
+ }
+ void renderSource(){content.addView(section("🔌 Your connections"));renderConnections();content.addView(section("Add a source"));
   content.addView(tv("Name a library profile, choose what it holds, then connect ONE folder only — so separate family libraries never mix. Cloud copy in Premiumize/Drive = backup, never lost.",13,MUT,false));
   EditText lib=new EditText(this);lib.setHint("Library name e.g. My Audiobooks / Kids' Books / My Ebooks");lib.setText(prevTab.equals("books")?"My Books":sp.getString("src_lib","My Audiobooks"));lib.setTextColor(INK);lib.setHintTextColor(MUT);content.addView(lib);
   Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Audiobooks","Books"}));kind.setSelection(prevTab.equals("books")?1:0);content.addView(kind);content.addView(tv("Files auto-classify by type: EPUB/PDF/TXT → Books, MP3/M4B/M4A/FLAC/OGG → Audiobooks, whatever you pick here.",12,MUT,false));
@@ -263,7 +506,9 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
   if(!stems.isEmpty()){String[] w0=stems.get(0).split(" ");int keep=w0.length;
    for(String st:stems){String[] w=st.split(" ");int k=0;while(k<keep&&k<w.length&&w[k].equalsIgnoreCase(w0[k]))k++;keep=k;}
    if(keep>=2)gn=String.join(" ",java.util.Arrays.copyOf(w0,keep)).replaceAll("[\\-\\s]+$","");}
+  Set<String> audioStems=new HashSet<>();for(Uri u:uris){String n=displayName(u);if("audio".equals(kindFromName(n)))audioStems.add(cleanName(n));}
   for(Uri u:uris){String n=displayName(u);String k=kindFromName(n);if(k==null)continue;
+   if(k.equals("books")&&isAudioInfoNote(n,groupAudio?gn:null,audio>0,audioStems)){noteInfo(groupAudio?gk:null,u.toString(),n,"");continue;}
    if(k.equals("audio")&&groupAudio)addItem(k,n,u.toString(),"Google Drive / picked files","",gn,gk);
    else addItem(k,n,u.toString(),"Google Drive / picked files","");}}
  void premiumizeTutorial(){new AlertDialog.Builder(this).setTitle("Premiumize WebDAV tutorial").setMessage("1) premiumize.me sign in. 2) Account: note Customer ID and WebDAV password/PIN. 3) Address https://webdav.premiumize.me Username=Customer ID. 4) Browse folders, open ONE folder, Use this folder, Connect & scan. 5) Repeat with different library name for another family member — kept separate.").setPositiveButton("Got it",null).show();}
@@ -283,7 +528,7 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
   new AlertDialog.Builder(this).setTitle("Library / profile — separate named libraries").setItems(labels,(d,w)->{sp.edit().putString("profile",a.get(w)).apply();if(tab.equals("source"))tab=prevTab.equals("source")?"books":prevTab;render();}).show();}
  protected void onActivityResult(int req,int res,Intent data){super.onActivityResult(req,res,data);if(res!=RESULT_OK||data==null)return;Uri u=data.getData();
   if(req==10){try{getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception e){}
-   String kind=pickKind==0?"books":"audio";currentLibrary=pendingLibrary;sp.edit().putString("tree_"+kind+"|"+pendingLibrary,u.toString()).apply();beginScan("Scanning "+pendingLibrary,kind);scanEx.execute(()->{scanTree(u,kind);h.post(()->endScan(kind,"Scan done ✓"));});}
+   String kind=pickKind==0?"books":"audio";currentLibrary=pendingLibrary;sp.edit().putString("tree_"+kind+"|"+pendingLibrary,u.toString()).apply();pendingReplaceKey="";beginScan("Scanning "+pendingLibrary,kind);scanEx.execute(()->{scanTree(u,kind);h.post(()->endScan(kind,"Scan done ✓"));});}
   if(req==11){List<Uri> picked=new ArrayList<>();if(data.getClipData()!=null)for(int i=0;i<data.getClipData().getItemCount();i++)picked.add(data.getClipData().getItemAt(i).getUri());else if(u!=null)picked.add(u);
    for(Uri pu:picked)try{getContentResolver().takePersistableUriPermission(pu,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception e){}
    String kind=pickKind==0?"books":"audio";currentLibrary=pendingLibrary;beginScan("Importing picked files",kind);
@@ -296,11 +541,16 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
   if(req==21){try(InputStream in=getContentResolver().openInputStream(u)){restore(new String(readAll(in),StandardCharsets.UTF_8));toast("Restored");render();}catch(Exception e){toast("Restore failed");}}}
  void scanTree(Uri tree,String kind){String rootId=DocumentsContract.getTreeDocumentId(tree);walk(tree,rootId,kind,0,null,null);}
  void walk(Uri tree,String docId,String kind,int depth,String groupName,String groupKey){if(depth>6)return;Uri kids=DocumentsContract.buildChildDocumentsUriUsingTree(tree,docId);
+  List<String[]> entries=new ArrayList<>();
   try(Cursor c=getContentResolver().query(kids,new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE},null,null,null)){
-   while(c!=null&&c.moveToNext()){String id=c.getString(0),name=c.getString(1),mime=c.getString(2);Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
-    if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime))walk(tree,id,kind,depth+1,depth==0?name:groupName,depth==0?"local:"+id:groupKey);
-    else if(isImage(name)){if(groupKey!=null)noteCover(groupKey,doc.toString(),name);else if(kind.equals("audio"))noteCover("root:"+currentLibrary,doc.toString(),name);}
-    else if(kind.equals(kindFromName(name)))addItem(kind,name,doc.toString(),"Local/Drive folder","",groupName,groupKey);}}catch(Exception e){}}
+   while(c!=null&&c.moveToNext())entries.add(new String[]{c.getString(0),c.getString(1),c.getString(2)});}catch(Exception e){}
+  boolean hasAudio=false;Set<String> audioStems=new HashSet<>();
+  for(String[] e:entries)if("audio".equals(kindFromName(e[1]))){hasAudio=true;audioStems.add(cleanName(e[1]));}
+  for(String[] e:entries){String id=e[0],name=e[1],mime=e[2];Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
+   if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime))walk(tree,id,kind,depth+1,depth==0?name:groupName,depth==0?"local:"+id:groupKey);
+   else if(isImage(name)){if(groupKey!=null)noteCover(groupKey,doc.toString(),name);else if(kind.equals("audio"))noteCover("root:"+currentLibrary,doc.toString(),name);}
+   else if(isAudioInfoNote(name,groupName,hasAudio,audioStems))noteInfo(groupKey,doc.toString(),name,"");
+   else if(kind.equals(kindFromName(name)))addItem(kind,name,doc.toString(),"Local/Drive folder","",groupName,groupKey);}}
  boolean isKind(String n,String kind){n=n.toLowerCase();return kind.equals("books")?(n.endsWith(".epub")||n.endsWith(".pdf")||n.endsWith(".txt")||n.endsWith(".md")||n.endsWith(".mobi")||n.endsWith(".azw")||n.endsWith(".azw3")||n.endsWith(".fb2")||n.endsWith(".html")||n.endsWith(".htm")||n.endsWith(".rtf")||n.endsWith(".docx")):(n.endsWith(".mp3")||n.endsWith(".m4a")||n.endsWith(".m4b")||n.endsWith(".ogg")||n.endsWith(".flac")||n.endsWith(".aac"));}
  String cleanName(String file){String b=file.replaceAll("\\.[^.]+$","").replace('_',' ');
   b=b.replaceAll("(?i)\\([^)]*(z-library|z-lib|1lib|oceanofpdf|annas|audiobookbay)[^)]*\\)"," ");
@@ -347,11 +597,11 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
   String[] at=parseAuthorTitle(file);
   try{JSONObject j=new JSONObject();j.put("id",UUID.randomUUID().toString());j.put("kind",kind);j.put("title",at[0]);j.put("author",at[1]);j.put("uri",uri);j.put("file",file);j.put("source",source);j.put("auth",auth);j.put("added",System.currentTimeMillis());j.put("library",currentLibrary);
    JSONArray tr=new JSONArray();JSONObject t=new JSONObject();t.put("name",cleanName(file));t.put("uri",uri);t.put("auth",auth);t.put("source",source);tr.put(t);j.put("tracks",tr);
-   if(kind.equals("audio")&&pendingCover.containsKey("root:"+currentLibrary)){j.put("cover",pendingCover.get("root:"+currentLibrary));j.put("coverIncluded",true);}detectSeries(j);items.put(j);save();scanTick();enrich(j);}catch(Exception e){}}
+   if(kind.equals("audio")&&pendingCover.containsKey("root:"+currentLibrary)){j.put("cover",pendingCover.get("root:"+currentLibrary));j.put("coverIncluded",true);}if(kind.equals("audio"))applyPendingInfo(j,null);detectSeries(j);items.put(j);save();scanTick();enrich(j);}catch(Exception e){}}
  void addTrack(String file,String uri,String source,String auth,String groupName,String groupKey){
   JSONObject book=null;for(int i=0;i<items.length();i++){JSONObject x=items.optJSONObject(i);if(x!=null&&groupKey.equals(x.optString("group"))&&currentLibrary.equals(x.optString("library"))){book=x;break;}}
   try{if(book==null){String[] at=parseAuthorTitle(groupName);book=new JSONObject();book.put("id",UUID.randomUUID().toString());book.put("kind","audio");book.put("title",at[0]);book.put("author",at[1]);book.put("uri",uri);book.put("file",groupName);book.put("source",source);book.put("auth",auth);book.put("group",groupKey);book.put("added",System.currentTimeMillis());book.put("library",currentLibrary);book.put("tracks",new JSONArray());
-    if(pendingCover.containsKey(groupKey)){book.put("cover",pendingCover.get(groupKey));book.put("coverIncluded",true);}detectSeries(book);items.put(book);scanTick();}
+    if(pendingCover.containsKey(groupKey)){book.put("cover",pendingCover.get(groupKey));book.put("coverIncluded",true);}applyPendingInfo(book,groupKey);detectSeries(book);items.put(book);scanTick();}
    JSONArray tr=book.optJSONArray("tracks");if(tr==null){tr=new JSONArray();book.put("tracks",tr);}
    for(int i=0;i<tr.length();i++)if(uri.equals(tr.optJSONObject(i).optString("uri"))){save();return;}
    JSONObject t=new JSONObject();t.put("name",cleanName(file));t.put("uri",uri);t.put("auth",auth);t.put("source",source);tr.put(t);
@@ -395,13 +645,13 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
  EditText field(LinearLayout l,String hint,String val,boolean pass){EditText e=new EditText(this);e.setHint(hint);e.setText(val);if(pass)e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);l.addView(e);return e;}
  void webdavForm(){browseGen++;pickerOpen=false;LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(16),dp(12),dp(16),dp(12));l.setBackgroundColor(BG);
   TextView help=tv("Premiumize WebDAV tutorial:\n1) premiumize.me → Account → check your Customer ID / WebDAV details.\n2) Address is usually https://webdav.premiumize.me\n3) Username = Customer ID, Password = your Premiumize PIN/password shown for WebDAV/FTP.\n4) Folder = ONE folder only, e.g. /My Audiobooks — never leave blank if family books share the account.\nCredentials stay on this phone only.",13,MUT,false);l.addView(help);
-  EditText lib=field(l,"Library name e.g. My Audiobooks / Kids' Audiobooks",sp.getString("src_lib",prevTab.equals("books")?"My Books":"My Audiobooks"),false),addr=field(l,"WebDAV address","https://webdav.premiumize.me",false),user=field(l,"Username / Customer ID",sp.getString("dav_user",""),false),pass=field(l,"Password / PIN / API key (masked)","",true),folder=field(l,"Folder — use Browse folders to pick exactly","/",false);
+  EditText lib=field(l,"Library name e.g. My Audiobooks / Kids' Audiobooks",sp.getString("src_lib",prevTab.equals("books")?"My Books":"My Audiobooks"),false),addr=field(l,"WebDAV address","https://webdav.premiumize.me",false),user=field(l,"Username / Customer ID",sp.getString("dav_user",""),false),pass=field(l,"Password / PIN / API key (masked)","",true),folder=field(l,"Folder — use Browse folders to pick exactly",pmPrefillFolder.isEmpty()?"/":pmPrefillFolder,false);pmPrefillFolder="";
   String[] kinds={"Books","Audiobooks"};Spinner spn=new Spinner(this);spn.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,kinds));spn.setSelection(prevTab.equals("audio")?1:0);l.addView(spn);
   l.addView(btn("📂 Browse folders (connect first)",v->davBrowse(addr.getText().toString(),user.getText().toString(),pass.getText().toString(),folder.getText().toString(),folder)));
   l.addView(btn("📖 Tutorial",v->premiumizeTutorial()));
   ScrollView sv=new ScrollView(this);sv.setBackgroundColor(BG);sv.addView(l);
   AlertDialog wd=new AlertDialog.Builder(this).setTitle("Premiumize WebDAV").setView(sv).setPositiveButton("Connect & scan",(d,w)->{browseGen++;pickerOpen=false;if(premiumizeDlg!=null&&premiumizeDlg.isShowing())premiumizeDlg.dismiss();premiumizeDlg=null;String kind=spn.getSelectedItemPosition()==0?"books":"audio";sp.edit().putString("dav_user",user.getText().toString()).apply();beginScan("Scanning Premiumize",kind);
-   currentLibrary=lib.getText().toString().trim().isEmpty()?"My Library":lib.getText().toString().trim();addProfile(currentLibrary);sp.edit().putString("dav_folder",folder.getText().toString().trim()).putString("dav_folder_"+currentLibrary,folder.getText().toString().trim()).apply();scanEx.execute(()->{try{davWalk(addr.getText().toString().replaceAll("/+$",""),folder.getText().toString().trim(),user.getText().toString().trim(),pass.getText().toString().trim(),kind,0);h.post(()->endScan(kind,"Premiumize scan done ✓"));}catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("WebDAV failed: "+e.getMessage());});}});}).setNegativeButton("Cancel",null).create();wd.setOnDismissListener(d->{browseGen++;pickerOpen=false;});wd.show();}
+   currentLibrary=lib.getText().toString().trim().isEmpty()?"My Library":lib.getText().toString().trim();addProfile(currentLibrary);sp.edit().putString("dav_folder",folder.getText().toString().trim()).putString("dav_folder_"+currentLibrary,folder.getText().toString().trim()).putString("dav_kind_"+currentLibrary,kind).putString("dav_addr_"+currentLibrary,addr.getText().toString().trim()).apply();scanEx.execute(()->{try{davWalk(addr.getText().toString().replaceAll("/+$",""),folder.getText().toString().trim(),user.getText().toString().trim(),pass.getText().toString().trim(),kind,0);h.post(()->endScan(kind,"Premiumize scan done ✓"));}catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("WebDAV failed: "+e.getMessage());});}});}).setNegativeButton("Cancel",null).create();wd.setOnDismissListener(d->{browseGen++;pickerOpen=false;});wd.show();}
 
  // Premiumize: REST API first (standard HTTPS, no PROPFIND verb), raw-socket PROPFIND fallback.
  JSONObject pmApi(String path,String apikey)throws Exception{String u="https://www.premiumize.me/api/"+path+(path.contains("?")?"&":"?")+"apikey="+esc(apikey);
@@ -447,10 +697,13 @@ void itemMenu(JSONObject j){if(j.optString("kind").equals("audio"))preResolve(j)
   if(depth==0){try{String id=pmResolvePath(path,pass);sp.edit().putString("dav_folder","pm:"+(id.isEmpty()?"root":id)).putString("dav_folder_"+currentLibrary,"pm:"+(id.isEmpty()?"root":id)).apply();pmWalk(id,pass,kind,0,null,null);return;}catch(Exception rest){}}
   path="/"+path.replaceAll("^/+","").replaceAll("/+","/");
   if(depth>5)return;
-  for(String[] e:davList(base,path,user,pass)){String href=e[0];String name=href.replaceAll("/$","");name=URLDecoder.decode(name.substring(name.lastIndexOf('/')+1),"UTF-8");
+  List<String[]> davEntries=davList(base,path,user,pass);boolean davHasAudio=false;Set<String> davStems=new HashSet<>();
+  for(String[] e:davEntries){String nm=e[0].replaceAll("/$","");nm=URLDecoder.decode(nm.substring(nm.lastIndexOf('/')+1),"UTF-8");if("audio".equals(kindFromName(nm))){davHasAudio=true;davStems.add(cleanName(nm));}}
+  for(String[] e:davEntries){String href=e[0];String name=href.replaceAll("/$","");name=URLDecoder.decode(name.substring(name.lastIndexOf('/')+1),"UTF-8");
    String childPath=href.startsWith("http")?new URL(href).getPath():href;
    if(e[1].equals("folder"))davWalk(base,childPath,user,pass,kind,depth+1,depth==0?name:groupName,depth==0?"dav:"+childPath:groupKey);
    else if(isImage(name)){if(groupKey!=null)noteCover(groupKey,href.startsWith("http")?href:base+href,name);else if(kind.equals("audio"))noteCover("root:"+currentLibrary,href.startsWith("http")?href:base+href,name);}
+   else if(isAudioInfoNote(name,groupName,davHasAudio,davStems))noteInfo(groupKey,href.startsWith("http")?href:base+href,name,"Basic "+Base64.encodeToString((user+":"+pass).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP));
    else if(kind.equals(kindFromName(name))){String full=href.startsWith("http")?href:base+href;addItem(kind,name,full,"Premiumize WebDAV","Basic "+Base64.encodeToString((user+":"+pass).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP),groupName,groupKey);}}}
 String pmResolvePath(String path,String apikey)throws Exception{String clean=path.replaceAll("^/+|/+$","");if(clean.isEmpty())return "";String id="";
   for(String seg:clean.split("/")){if(seg.trim().isEmpty())continue;JSONObject j=pmApi("folder/list"+(id.isEmpty()?"":"?id="+esc(id)),apikey);JSONArray c=j.optJSONArray("content");String found=null;
@@ -458,9 +711,12 @@ String pmResolvePath(String path,String apikey)throws Exception{String clean=pat
    if(found==null)throw new Exception("Premiumize folder not found: "+seg+" - use Browse folders");id=found;}return id;}
  void pmWalk(String folderId,String apikey,String kind,int depth,String groupName,String groupKey)throws Exception{if(depth>6)return;
   JSONObject j=pmApi("folder/list"+(folderId.isEmpty()?"":"?id="+esc(folderId)),apikey);JSONArray c=j.optJSONArray("content");if(c==null)return;
+  boolean pmHasAudio=false;Set<String> pmStems=new HashSet<>();
+  for(int i=0;i<c.length();i++){JSONObject x=c.getJSONObject(i);if("audio".equals(kindFromName(x.optString("name")))){pmHasAudio=true;pmStems.add(cleanName(x.optString("name")));}}
   for(int i=0;i<c.length();i++){JSONObject x=c.getJSONObject(i);String type=x.optString("type"),name=x.optString("name");
    if(type.equals("folder"))pmWalk(x.optString("id"),apikey,kind,depth+1,depth==0?name:groupName,depth==0?"pm:"+x.optString("id"):groupKey);
    else if(isImage(name)){try{if(groupKey!=null)noteCover(groupKey,pmResolve(x.optString("id"),apikey),name);else if(kind.equals("audio"))noteCover("root:"+currentLibrary,pmResolve(x.optString("id"),apikey),name);}catch(Exception e){}}
+   else if(isAudioInfoNote(name,groupName,pmHasAudio,pmStems))noteInfo(groupKey,"premiumize://"+x.optString("id"),name,"pm:"+apikey);
    else if(kind.equals(kindFromName(name)))addItem(kind,name,"premiumize://"+x.optString("id"),"Premiumize","pm:"+apikey,groupName,groupKey);}}
  void davBrowse(String base,String user,String pass,String path,EditText folderField){
   if(pickerOpen||(premiumizeDlg!=null&&premiumizeDlg.isShowing()))return;
@@ -503,7 +759,7 @@ String pmResolvePath(String path,String apikey)throws Exception{String clean=pat
   l.addView(tv("Easiest: use “Local / Google Drive folder” — Drive appears in Android's picker, sign-in handled by Google, pick one folder.\n\nAdvanced/API: paste a Google Drive folder ID (from drive.google.com folder URL) + your own Google API key. Folder must be shared “anyone with link” for API-key access. One folder only, so libraries stay separate.",13,MUT,false));
   EditText lib=field(l,"Library name e.g. My Books","My Books",false),fid=field(l,"Drive folder ID","",false),key=field(l,"Google API key","",true);
   String[] kinds={"Books","Audiobooks"};Spinner spn=new Spinner(this);spn.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,kinds));l.addView(spn);
-  new AlertDialog.Builder(this).setTitle("Google Drive").setView(l).setPositiveButton("Scan",(d,w)->{String kind=spn.getSelectedItemPosition()==0?"books":"audio";currentLibrary=lib.getText().toString().trim().isEmpty()?"My Library":lib.getText().toString().trim();addProfile(currentLibrary);beginScan("Scanning Drive",kind);scanEx.execute(()->{try{driveWalk(fid.getText().toString().trim(),key.getText().toString().trim(),kind,0);h.post(()->endScan(kind,"Drive scan done ✓"));}catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("Drive failed: "+e.getMessage());});}});}).setNegativeButton("Cancel",null).show();}
+  new AlertDialog.Builder(this).setTitle("Google Drive").setView(l).setPositiveButton("Scan",(d,w)->{String kind=spn.getSelectedItemPosition()==0?"books":"audio";currentLibrary=lib.getText().toString().trim().isEmpty()?"My Library":lib.getText().toString().trim();addProfile(currentLibrary);sp.edit().putString("drive_folder_"+currentLibrary,fid.getText().toString().trim()).putString("drive_kind_"+currentLibrary,kind).putString("drive_key",key.getText().toString().trim()).apply();beginScan("Scanning Drive",kind);scanEx.execute(()->{try{driveWalk(fid.getText().toString().trim(),key.getText().toString().trim(),kind,0);h.post(()->endScan(kind,"Drive scan done ✓"));}catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("Drive failed: "+e.getMessage());});}});}).setNegativeButton("Cancel",null).show();}
 
  void driveSetup(){new AlertDialog.Builder(this).setTitle("Google Drive setup").setMessage("BookSwitch browses Drive inside the app — no greyed-out Android picker.\n\nOne-time setup:\n1) In Google Drive, share the ONE folder you want (e.g. My Books) as “anyone with the link”.\n2) Create a free Google API key: console.cloud.google.com → enable Drive API → Credentials → API key.\n3) Paste the key on the next screen (masked, stays on this phone), then browse and tap “Use this folder”.\n\nTrue Google Sign-In/OAuth needs a registered BookSwitch Google client ID, which does not exist yet — this API-key browser is the honest route for now.").setPositiveButton("Enter API key", (d,w)->driveBrowserForm()).setNegativeButton("Cancel",null).show();}
  void driveBrowserForm(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(16),0,dp(16),0);
@@ -521,15 +777,18 @@ String pmResolvePath(String path,String apikey)throws Exception{String clean=pat
    JSONObject j=new JSONObject(http(u,null));JSONArray f=j.optJSONArray("files");List<String[]> dirs=new ArrayList<>();int files=0;
    if(f!=null)for(int i=0;i<f.length();i++){JSONObject x=f.getJSONObject(i);if(x.optString("mimeType").contains("folder"))dirs.add(new String[]{x.optString("name"),x.optString("id")});else if(kindFromName(x.optString("name"))!=null)files++;}
    int fc=files;h.post(()->{pickerOpen=false;List<String> opts=new ArrayList<>();if(!fid.isEmpty())opts.add("✓ Use this folder ("+fc+" matching files here + subfolders)");else opts.add("Pick a folder below ↓");for(String[] d:dirs)opts.add("📁 "+d[0]);
-    new AlertDialog.Builder(this).setTitle(label).setItems(opts.toArray(new String[0]),(d,w)->{if(w==0&&fid.isEmpty()){toast("Tap a folder below");return;}if(w==0){beginScan("Scanning Drive",kind);scanEx.execute(()->{try{driveWalk(fid,key,kind,0);h.post(()->endScan(kind,"Drive scan done ✓"));}catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("Drive failed: "+e.getMessage());});}});}
+    new AlertDialog.Builder(this).setTitle(label).setItems(opts.toArray(new String[0]),(d,w)->{if(w==0&&fid.isEmpty()){toast("Tap a folder below");return;}if(w==0){sp.edit().putString("drive_folder_"+currentLibrary,fid).putString("drive_kind_"+currentLibrary,kind).putString("drive_key",key).apply();beginScan("Scanning Drive",kind);scanEx.execute(()->{try{driveWalk(fid,key,kind,0);h.post(()->endScan(kind,"Drive scan done ✓"));}catch(Exception e){h.post(()->{scanning=false;if(scanBanner!=null)scanBanner.setVisibility(View.GONE);toast("Drive failed: "+e.getMessage());});}});}
      else driveBrowse(dirs.get(w-1)[1],key,kind,dirs.get(w-1)[0]);}).show();});
   }catch(Exception e){pickerOpen=false;h.post(()->toast("Drive browse failed — check sharing/API key: "+e.getMessage()));}});}
  void driveWalk(String fid,String key,String kind,int depth)throws Exception{driveWalk(fid,key,kind,depth,null,null);}
  void driveWalk(String fid,String key,String kind,int depth,String groupName,String groupKey)throws Exception{if(depth>5)return;String u="https://www.googleapis.com/drive/v3/files?q="+esc("'"+fid+"' in parents and trashed=false")+"&fields=files(id,name,mimeType)&pageSize=200&key="+esc(key);
   JSONObject j=new JSONObject(http(u,null));JSONArray f=j.optJSONArray("files");if(f==null)throw new Exception("no files / check sharing");
+  boolean drHasAudio=false;Set<String> drStems=new HashSet<>();
+  for(int i=0;i<f.length();i++){JSONObject x=f.getJSONObject(i);if("audio".equals(kindFromName(x.optString("name")))){drHasAudio=true;drStems.add(cleanName(x.optString("name")));}}
   for(int i=0;i<f.length();i++){JSONObject x=f.getJSONObject(i);String name=x.optString("name");
    if(x.optString("mimeType").contains("folder"))driveWalk(x.optString("id"),key,kind,depth+1,depth==0?name:groupName,depth==0?"drive:"+x.optString("id"):groupKey);
    else if(isImage(name)){if(groupKey!=null)noteCover(groupKey,"https://www.googleapis.com/drive/v3/files/"+x.optString("id")+"?alt=media&key="+esc(key),name);else if(kind.equals("audio"))noteCover("root:"+currentLibrary,"https://www.googleapis.com/drive/v3/files/"+x.optString("id")+"?alt=media&key="+esc(key),name);}
+   else if(isAudioInfoNote(name,groupName,drHasAudio,drStems))noteInfo(groupKey,"https://www.googleapis.com/drive/v3/files/"+x.optString("id")+"?alt=media&key="+esc(key),name,"");
    else if(kind.equals(kindFromName(name)))addItem(kind,name,"https://www.googleapis.com/drive/v3/files/"+x.optString("id")+"?alt=media&key="+esc(key),"Google Drive","",groupName,groupKey);}}
  void premiumizeHelp(){new AlertDialog.Builder(this).setTitle("🧲 Premiumize cloud download").setMessage("Wishlist = not yet owned. When you find a book/audiobook elsewhere:\n\n1) Copy its magnet/torrent link (only for content you have the right to download — public-domain/free, or your own files. Support authors; BookSwitch hosts nothing).\n2) Paste it into Premiumize (button below, or share a magnet link to Premiumize/your torrent app).\n3) Premiumize downloads it to YOUR cloud. Move it into your BookSwitch folder (e.g. /My Audiobooks).\n4) Back here: ↻ Rescan — it appears in your owned library, streamed from cloud or downloaded offline.\n\nCloud = backup: once it's in Premiumize/Drive it survives a lost phone.").setPositiveButton("Open Premiumize",(d,w)->open("https://www.premiumize.me/")).setNeutralButton("Paste magnet…",(d,w)->magnetForm()).setNegativeButton("Close",null).show();}
  void magnetForm(){EditText e=new EditText(this);e.setHint("magnet:?xt=urn:btih:…");
@@ -762,19 +1021,36 @@ String pmResolvePath(String path,String apikey)throws Exception{String clean=pat
  void skipConfig(){new AlertDialog.Builder(this).setTitle("Skip back").setItems(new String[]{"10s","15s","30s","60s"},(d,w)->{sp.edit().putInt("skip_back",new int[]{10,15,30,60}[w]).apply();
    new AlertDialog.Builder(this).setTitle("Skip forward").setItems(new String[]{"15s","30s","45s","60s"},(x,y)->{sp.edit().putInt("skip_fwd",new int[]{15,30,45,60}[y]).apply();nowViewCache=null;nowBuiltKey="";toast("Skip ↺"+sp.getInt("skip_back",15)+" / "+sp.getInt("skip_fwd",30)+"↻ — also on lock screen");if(tab.equals("now"))render();}).show();}).show();}
  void svcVolume(float v){Intent i=new Intent(this,PlaybackService.class);i.setAction("volume");i.putExtra("vol",v);startService(i);}
- void sleep(){String[] o={"Off","15 min","30 min","45 min","60 min","End of chapter"};int[] v={0,15,30,45,60,-1};
-  new AlertDialog.Builder(this).setTitle("Sleep timer").setItems(o,(d,w)->{if(sleepCheck!=null)h.removeCallbacks(sleepCheck);svcVolume(1f);sleepEndChapter=false;
-   if(v[w]==0){toast("Sleep timer off");return;}
-   if(v[w]<0){sleepEndChapter=true;sleepTrack=PlaybackService.instance==null?-1:PlaybackService.instance.track;toast("Sleep at end of chapter 💤");}
-   else{sleepEndAt=System.currentTimeMillis()+v[w]*60000L;toast("Sleep in "+v[w]+" min 💤");}
-   sleepCheck=new Runnable(){public void run(){PlaybackService sv=PlaybackService.instance;if(sv==null)return;
-     long remain;
-     if(sleepEndChapter){if(sv.track!=sleepTrack){svc("pause");svcVolume(1f);toast("Sleep timer 💤");return;}remain=Math.max(0,sv.duration()-sv.position());}
-     else remain=sleepEndAt-System.currentTimeMillis();
-     if(remain<=0){svc("pause");svcVolume(1f);toast("Sleep timer 💤");return;}
-     if(remain<10000)svcVolume(Math.max(0.05f,remain/10000f));
-     h.postDelayed(this,1000);}};
-   h.postDelayed(sleepCheck,1000);}).show();}
+ void startSleepTimer(int mins){
+  if(sleepCheck!=null)h.removeCallbacks(sleepCheck);svcVolume(1f);sleepEndChapter=false;
+  if(mins==0){sleepEndAt=0;toast("Sleep timer off");return;}
+  if(mins<0){sleepEndChapter=true;sleepTrack=PlaybackService.instance==null?-1:PlaybackService.instance.track;toast("Sleep at end of chapter 💤");}
+  else{sleepEndAt=System.currentTimeMillis()+mins*60000L;sp.edit().putInt("sleep_custom",mins).apply();toast("Sleep in "+mins+" min 💤");}
+  sleepCheck=new Runnable(){public void run(){PlaybackService sv=PlaybackService.instance;if(sv==null)return;
+    long remain;
+    if(sleepEndChapter){if(sv.track!=sleepTrack){svc("pause");svcVolume(1f);toast("Sleep timer 💤");return;}remain=Math.max(0,sv.duration()-sv.position());}
+    else remain=sleepEndAt-System.currentTimeMillis();
+    if(remain<=0){svc("pause");svcVolume(1f);toast("Sleep timer 💤");return;}
+    if(remain<10000)svcVolume(Math.max(0.05f,remain/10000f));
+    h.postDelayed(this,1000);}};
+  h.postDelayed(sleepCheck,1000);}
+ void customSleep(){
+  LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(18),dp(8),dp(18),dp(8));
+  EditText e=new EditText(this);e.setHint("Minutes e.g. 25");e.setInputType(InputType.TYPE_CLASS_NUMBER);
+  e.setText(String.valueOf(sp.getInt("sleep_custom",25)));e.setSelectAllOnFocus(true);l.addView(e);
+  LinearLayout r=new LinearLayout(this);
+  for(int m:new int[]{5,10,20,40,90}){Button b=btn(m+"m",v->e.setText(String.valueOf(m)));r.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
+  l.addView(r);
+  new AlertDialog.Builder(this).setTitle("Custom sleep timer").setMessage("Fade out and pause after this many minutes (1–1440).").setView(l)
+   .setPositiveButton("Start", (d,w)->{int mins;try{mins=Integer.parseInt(e.getText().toString().trim());}catch(Exception ex){toast("Enter minutes e.g. 25");return;}
+    if(mins<1||mins>1440){toast("Use 1–1440 minutes");return;}startSleepTimer(mins);})
+   .setNegativeButton("Cancel",null).show();}
+ void sleep(){String[] o={"Off","5 min","10 min","15 min","30 min","45 min","60 min","90 min","End of chapter","Custom…"};
+  int[] v={0,5,10,15,30,45,60,90,-1,-2};
+  String title="Sleep timer";
+  if(sleepEndChapter)title+=" — on: end of chapter";
+  else if(sleepEndAt>System.currentTimeMillis())title+=" — on: "+Math.max(1,(sleepEndAt-System.currentTimeMillis()+59999)/60000)+" min left";
+  new AlertDialog.Builder(this).setTitle(title).setItems(o,(d,w)->{if(v[w]==-2)customSleep();else startSleepTimer(v[w]);}).show();}
  // ---------- Reader ----------
  void read(JSONObject j){String fn=(j.optString("file")+" "+j.optString("uri")).toLowerCase();String ext0=bookExt(fn);
   if(ext0.equals("pdf")){readPdf(j);return;}
@@ -1546,7 +1822,7 @@ String pmResolvePath(String path,String apikey)throws Exception{String clean=pat
    h.post(()->toast(code<400&&body.contains("username")?"Hardcover connected ✓ tracking sync ready":"Hardcover check HTTP "+code+" — token saved, check it in Hardcover settings"));}
   catch(Exception e){h.post(()->toast("Hardcover check failed — token saved on phone"));}});}
  void settings(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(dp(16),dp(8),dp(16),dp(8));
-  l.setBackgroundColor(0xFF18181B);TextView ver=tv("BookSwitch v2.0.0"+(isSupporter()?" ★ Supporter":""),18,INK,true);
+  l.setBackgroundColor(0xFF18181B);TextView ver=tv("BookSwitch v2.1.0"+(isSupporter()?" ★ Supporter":""),18,INK,true);
   ver.setOnClickListener(v->{versionTaps++;if(versionTaps>=7){versionTaps=0;devPin();}});l.addView(ver);
   l.addView(tv("Your go-to read / listen / store / discover app. Free core, no ads, no account. Cloud folders are your backup — books never lost.",13,MUT,false));
   l.addView(tv("Appearance & library",15,ACC,true));l.addView(btn("🎨 Theme: "+sp.getString("theme","pink"),v->{String[] t={"pink","original","paper","gold","awdible","smarty","neon"};
@@ -1557,7 +1833,7 @@ String pmResolvePath(String path,String apikey)throws Exception{String clean=pat
   SeekBar sb=new SeekBar(this);sb.setMax(100);sb.setProgress(sp.getInt("conf_thresh",70));sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean u){sp.edit().putInt("conf_thresh",p).apply();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){toast("Threshold "+sp.getInt("conf_thresh",70)+"%");}});l.addView(sb);
   l.addView(tv("🔎 Custom search URLs — your own wishlist search buttons"+(customSearch().length()==0?" (none added yet)":": "+customNames()),14,INK,true));
   Button csb=btn(customSearch().length()==0?"＋ Add a custom search URL":"✏ Add / edit custom search URLs ("+customSearch().length()+")",v->customSearchSettings());csb.setTextColor(0xFFFFFFFF);bgStroke(csb,ACC,999,ACC);csb.setTextSize(15);l.addView(csb,new LinearLayout.LayoutParams(-1,dp(50)));
-  l.addView(tv("Profiles, sources & setup",15,ACC,true));l.addView(btn("👤 Profile: "+sp.getString("profile","All libraries"),v->profilePick()));l.addView(btn("☁ Sources & tutorials",v->sources()));l.addView(btn("🧲 Premiumize cloud download help",v->premiumizeHelp()));
+  l.addView(tv("Profiles, sources & setup",15,ACC,true));l.addView(btn("👤 Profile: "+sp.getString("profile","All libraries"),v->profilePick()));l.addView(btn("🔌 Connections — Premiumize / Drive / local (modify / remove)",v->sources()));l.addView(btn("☁ Sources & tutorials",v->sources()));l.addView(btn("🧲 Premiumize cloud download help",v->premiumizeHelp()));
   l.addView(btn("💬 Discord community",v->open("https://discord.gg/34TxsYAbqy")));
   l.addView(btn("☕ Support development",v->open("https://buymeacoffee.com/castswitch")));
   l.addView(btn(isSupporter()?"★ Supporter unlocked":"★ Supporter — locked (Google Play Billing)",v->{
