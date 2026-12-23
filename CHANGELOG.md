@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.1.0 (beta)
+- Connections manager: see every Premiumize / Google Drive / local folder connection in one place (Source tab and Settings), with Modify (rename library, change kind/folder, re-pick folder, reconnect Premiumize, edit Drive folder/key), Rescan, and Remove (connection only, or connection + its library items). Your actual cloud/local files are never touched.
+- Audiobook info notes (info.txt, description/readme/.nfo, one-page title notes in audio folders) no longer appear as books; their text is used as the audiobook description/narrator where readable. Existing note-books are cleaned up on launch.
+- Sleep timer: custom minutes option (1-1440, remembered) plus 5/10/90 min presets; dialog shows time remaining.
+
+## v2.0.0 (beta)
+- Home tab, wide split-pane library/detail, cover grid + columns, group by series/authors/narrators.
+- Applied silence chapters now show in the player chapter list.
+
 ## v1.7.0 (beta) — first public beta
 - Online chapter lookup (Audnexus/Audible) now runs automatically on scan and metadata match for single-file audiobooks, applying real chapter names/timings with a toast.
 - Fixed "Detect spoken chapters" dialog: Standard (2.5s) / Strict (3.5s) start buttons, background notification.
