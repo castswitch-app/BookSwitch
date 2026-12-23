@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.2.0 (beta)
+- Bottom navigation bar with full labels (Home / Books / Audio / Wishlist / Discover) — no more truncated tabs on phones; buttons wrap instead of truncating.
+- Reader: truly paginated with no scrolling and no clipped text; compact top bar; glued-word spacing fixes.
+- Manage chapters: actions first (re-run, detect, online, delete a chapter, clear all with confirmation), chapter count, and a clear-and-re-run prompt when there are too many micro-chapters.
+- Wishlist search: Enter/Search key searches instead of adding a new line.
+- Connections: raw folder IDs hidden behind friendly labels; duplicate connections merged.
+- Metadata cleanup: swapped title/author and study-guide covers corrected (e.g. Cannery Row, The Pearl, Lord of the Flies, Alive).
+
 ## v2.1.0 (beta)
 - Connections manager: see every Premiumize / Google Drive / local folder connection in one place (Source tab and Settings), with Modify (rename library, change kind/folder, re-pick folder, reconnect Premiumize, edit Drive folder/key), Rescan, and Remove (connection only, or connection + its library items). Your actual cloud/local files are never touched.
 - Audiobook info notes (info.txt, description/readme/.nfo, one-page title notes in audio folders) no longer appear as books; their text is used as the audiobook description/narrator where readable. Existing note-books are cleaned up on launch.
